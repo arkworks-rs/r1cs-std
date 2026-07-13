@@ -907,7 +907,7 @@ where
                 if cofactor_weight < modulus_minus_1_weight {
                     Ok(result)
                 } else {
-                    ge.enforce_equal(&ge)?;
+                    ge.negate()?.enforce_equal(&result)?;
                     Ok(ge)
                 }
             },
@@ -992,7 +992,7 @@ mod test_sw_curve {
         groups::{curves::short_weierstrass::ProjectiveVar, CurveVar},
     };
     use ark_ec::{
-        short_weierstrass::{Projective, SWCurveConfig},
+        short_weierstrass::{Affine, Projective, SWCurveConfig},
         CurveGroup,
     };
     use ark_ff::PrimeField;
@@ -1037,5 +1037,38 @@ mod test_sw_curve {
         assert!(zero_point_scalar_mul_satisfied::<ark_mnt4_298::G1Projective>().unwrap());
         assert!(zero_point_scalar_mul_satisfied::<ark_mnt6_298::G1Projective>().unwrap());
         assert!(zero_point_scalar_mul_satisfied::<ark_bn254::G1Projective>().unwrap());
+    }
+
+    #[test]
+    fn test_bls12_377_g2_witness_subgroup_check() {
+        use ark_bls12_377::{g2::Config, Fq, Fq2, G2Projective};
+
+        let mut rng = ark_std::test_rng();
+        let subgroup_point = G2Projective::rand(&mut rng);
+        let cs = ConstraintSystem::new_ref();
+        let _ =
+            crate::groups::bls12::G2Var::<ark_bls12_377::Config>::new_witness(cs.clone(), || {
+                Ok(subgroup_point)
+            })
+            .unwrap();
+        assert!(cs.is_satisfied().unwrap());
+
+        let point = loop {
+            let x = Fq2::new(Fq::rand(&mut rng), Fq::rand(&mut rng));
+            if let Some(point) = Affine::<Config>::get_point_from_x_unchecked(x, false) {
+                if !point.is_in_correct_subgroup_assuming_on_curve() {
+                    break G2Projective::from(point);
+                }
+            }
+        };
+
+        let cs = ConstraintSystem::new_ref();
+        let _ =
+            crate::groups::bls12::G2Var::<ark_bls12_377::Config>::new_witness(cs.clone(), || {
+                Ok(point)
+            })
+            .unwrap();
+
+        assert!(!cs.is_satisfied().unwrap());
     }
 }
